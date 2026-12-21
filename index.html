@@ -25,9 +25,16 @@ header{display:flex;justify-content:space-between;align-items:center;padding:14p
 #st{font-size:13px;color:var(--dim)}
 main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:0;min-height:calc(100vh - 60px)}
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
-#stage{position:relative;background:#000;display:flex;align-items:center;justify-content:center}
-#stage video{width:100%;max-height:calc(100vh - 60px);display:block}
-#stage:fullscreen video{max-height:100vh;height:100vh}
+#stage{background:#000;display:flex;flex-direction:column}
+#scr{position:relative;flex:1;display:flex;align-items:center;justify-content:center;min-height:0}
+#stage video{width:100%;max-height:calc(100vh - 124px);display:block}
+#stage:fullscreen video{max-height:calc(100vh - 64px);height:calc(100vh - 64px)}
+#bar{display:flex;gap:8px;align-items:center;padding:10px 14px;background:#0c0d0f;border-top:1px solid var(--line);transition:opacity .3s}
+#bar button{min-width:64px}
+#tc{font-size:13px;color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+#seek{flex:1;height:28px;accent-color:var(--acc)}
+#stage:fullscreen.idle #bar{opacity:0}
+#stage:fullscreen.idle{cursor:none}
 #tag{position:absolute;left:16px;bottom:16px;background:#000a;padding:4px 10px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s}
 #tag.on{opacity:1}
 #empty{position:absolute;color:var(--dim);text-align:center;padding:20px}
@@ -49,9 +56,16 @@ a{color:var(--acc)}
 <header><h1>FSA player</h1><span id="st">Choose your FSA folder to start</span></header>
 <main>
 <section id="stage">
-<video id="v" playsinline></video>
+<div id="scr"><video id="v" playsinline></video>
 <div id="empty">No workout loaded</div>
-<div id="tag">Voice, music down</div>
+<div id="tag">Voice, music down</div></div>
+<div id="bar">
+<button id="vp" aria-label="Play video">Play</button>
+<button id="bk" aria-label="Back 15 seconds">−15 s</button>
+<button id="fw" aria-label="Forward 15 seconds">+15 s</button>
+<span id="tc">0:00 / 0:00</span>
+<input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in video">
+</div>
 </section>
 <aside>
 <div class="box">
@@ -70,6 +84,7 @@ a{color:var(--acc)}
 <div id="spOn" hidden>
 <select id="pl" aria-label="Playlist"></select>
 <div class="row" style="margin-top:8px"><label><input type="checkbox" id="shuf" checked> Shuffle</label> <button id="logout" style="margin-left:auto">Disconnect</button></div>
+<div class="row" style="margin-top:8px"><button id="mp">Pause music</button><button id="nx">Next track</button></div>
 <div id="now"></div>
 </div>
 </div>
@@ -85,7 +100,7 @@ a{color:var(--acc)}
 <p class="small">Green bar means voice detected. Move the white line just above the level you see during silence.</p>
 </div>
 <div class="box">
-<div class="row"><button class="go" id="play">Play</button><button id="fs">Full screen</button></div>
+<div class="row"><button class="go" id="fs">Full screen</button></div>
 <p class="small">To watch on TV: Chrome menu, Cast, Sources, Cast tab. Then press Full screen.</p>
 </div>
 </aside>
@@ -112,7 +127,7 @@ $('pick').onclick=()=>{audio();$('files').click()};
 $('files').onchange=e=>{
  files=[...e.target.files].filter(f=>/^\d\d .*\.mp4$/i.test(f.name)).sort((a,b)=>a.name.localeCompare(b.name));
  $('list').innerHTML='';
- for(const f of files){const li=document.createElement('li');li.textContent=f.name.replace(/\.mp4$/i,'');li.onclick=()=>load(f,li);$('list').append(li)}
+ for(const f of files){const li=document.createElement('li');li.textContent=f.name.replace(/\.mp4$/i,'');li.onclick=()=>{audio();if(player)player.activateElement();load(f,li)};$('list').append(li)}
  st(files.length?files.length+' workouts found':'No workout videos found in that folder');
 };
 function load(f,li){
@@ -120,17 +135,29 @@ function load(f,li){
  const url=URL.createObjectURL(f);v.src=url;p.src=url;cur=f;
  document.querySelectorAll('#list li').forEach(x=>x.classList.toggle('cur',x===li));
  $('empty').hidden=true;st(li.textContent);
- v.onloadedmetadata=()=>{const t=+ls('pos_'+f.name)||0;if(t>30&&t<v.duration-60)v.currentTime=t};
+ v.onloadedmetadata=()=>{const t=+ls('pos_'+f.name)||0;if(t>30&&t<v.duration-60)v.currentTime=t;tick()};
+ v.play().catch(()=>{});
 }
 setInterval(()=>{if(cur&&!v.paused)ls('pos_'+cur.name,v.currentTime|0)},5000);
 v.addEventListener('ended',()=>{if(cur)ls('pos_'+cur.name,null);musicPause()});
 
 /* playback */
-$('play').onclick=()=>{if(!cur)return st('Pick a workout first');audio();if(player)player.activateElement();v.paused?v.play():v.pause()};
-document.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target.tagName!=='INPUT'&&e.target.tagName!=='SELECT'){e.preventDefault();$('play').click()}});
+$('vp').onclick=()=>{if(!cur)return st('Pick a workout first');audio();if(player)player.activateElement();v.paused?v.play():v.pause()};
+$('bk').onclick=()=>{if(cur)v.currentTime=Math.max(0,v.currentTime-15)};
+$('fw').onclick=()=>{if(cur)v.currentTime=Math.min(v.duration-1,v.currentTime+15)};
+document.addEventListener('keydown',e=>{if(/INPUT|SELECT|BUTTON/.test(e.target.tagName))return;
+ if(e.code==='Space'){e.preventDefault();$('vp').click()}else if(e.code==='ArrowLeft'){e.preventDefault();$('bk').click()}else if(e.code==='ArrowRight'){e.preventDefault();$('fw').click()}});
 $('fs').onclick=()=>{$('stage').requestFullscreen?.().catch(()=>{})};
-v.addEventListener('play',()=>{$('play').textContent='Pause';syncProbe(true);p.play().catch(()=>{});musicPlay()});
-v.addEventListener('pause',()=>{$('play').textContent='Play';p.pause();musicPause()});
+const fmt=t=>{t=Math.max(0,t|0);return (t/60|0)+':'+String(t%60).padStart(2,'0')};
+let dragging=false;
+function tick(){if(!dragging&&v.duration)$('seek').value=v.currentTime/v.duration*1000;$('tc').textContent=fmt(v.currentTime)+' / '+fmt(v.duration||0)}
+v.addEventListener('timeupdate',tick);
+$('seek').addEventListener('input',()=>{dragging=true;if(v.duration)$('tc').textContent=fmt($('seek').value/1000*v.duration)+' / '+fmt(v.duration)});
+$('seek').addEventListener('change',()=>{dragging=false;if(v.duration)v.currentTime=$('seek').value/1000*v.duration});
+let idleT;const wake=()=>{$('stage').classList.remove('idle');clearTimeout(idleT);idleT=setTimeout(()=>$('stage').classList.add('idle'),2500)};
+$('stage').addEventListener('mousemove',wake);document.addEventListener('fullscreenchange',wake);
+v.addEventListener('play',()=>{$('vp').textContent='Pause';syncProbe(true);p.play().catch(()=>{});musicPlay()});
+v.addEventListener('pause',()=>{$('vp').textContent='Play';p.pause();musicPause()});
 v.addEventListener('seeked',()=>syncProbe(true));
 function syncProbe(force){const want=v.currentTime+LOOK;if(force||Math.abs(p.currentTime-want)>0.25)p.currentTime=Math.min(want,(v.duration||want)-0.05)}
 setInterval(()=>{if(!v.paused)syncProbe(false)},1000);
@@ -228,13 +255,17 @@ async function initSpotify(){
   player.addListener('account_error',()=>st('Spotify Premium is needed for playback'));
   player.addListener('authentication_error',()=>st('Spotify login failed, connect again'));
   player.addListener('initialization_error',e=>st('Spotify player could not start: '+e.message));
-  player.addListener('player_state_changed',s=>{const t=s?.track_window?.current_track;$('now').textContent=t?t.name+' by '+t.artists.map(a=>a.name).join(', '):''});
+  player.addListener('player_state_changed',s=>{$('mp').textContent=s&&!s.paused?'Pause music':'Play music';const t=s?.track_window?.current_track;$('now').textContent=t?t.name+' by '+t.artists.map(a=>a.name).join(', '):''});
   player.connect();
  };
  const s=document.createElement('script');s.src='https://sdk.scdn.co/spotify-player.js';document.head.append(s);
 }
+let musicHeld=false;
+$('mp').onclick=()=>{if(!player)return;player.activateElement();
+ if(musicHeld||!musicOn){musicHeld=false;musicPlay()}else{musicHeld=true;player.pause().catch(()=>{})}};
+$('nx').onclick=()=>{if(player&&musicOn)player.nextTrack().catch(()=>{})};
 async function musicPlay(){
- if(!player||!dev)return;
+ if(!player||!dev||musicHeld)return;
  try{
   if(!musicOn){
    if(!$('pl').value)return;
