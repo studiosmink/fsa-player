@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FSA player</title>
+<meta name="claude:search" content="A home workout player that plays follow-along videos from a local folder together with a chosen Spotify playlist. The music volume drops automatically whenever the video has speech. Dark full-screen video stage with a side panel for workouts, music and mix settings.">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0c0d0f;--card:#16181b;--line:#262a2f;--ink:#f2f2f0;--dim:#8d939c;--acc:#1ed760}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Poppins,system-ui,sans-serif}
+h1{font-size:22px;font-weight:800;margin:0}h2{font-size:14px;font-weight:600;margin:0 0 10px;color:var(--dim)}
+button,select,input{font:inherit;color:inherit}
+button{background:#23272c;border:0;border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer}
+button.go{background:var(--acc);color:#05200f;font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+select,input[type=text]{background:#0f1113;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:16px;width:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
+#st{font-size:13px;color:var(--dim)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:0;min-height:calc(100vh - 60px)}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+#stage{position:relative;background:#000;display:flex;align-items:center;justify-content:center}
+#stage video{width:100%;max-height:calc(100vh - 60px);display:block}
+#stage:fullscreen video{max-height:100vh;height:100vh}
+#tag{position:absolute;left:16px;bottom:16px;background:#000a;padding:4px 10px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s}
+#tag.on{opacity:1}
+#empty{position:absolute;color:var(--dim);text-align:center;padding:20px}
+aside{border-left:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:14px;overflow:auto;max-height:calc(100vh - 60px)}
+.box{background:var(--card);border-radius:14px;padding:14px}
+#list{list-style:none;margin:10px 0 0;padding:0;max-height:300px;overflow:auto}
+#list li{padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px}
+#list li:hover{background:#1f2327}#list li.cur{background:#1d3a28;color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+label.s{display:block;font-size:13px;color:var(--dim);margin-top:10px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+#meter{height:8px;background:#0f1113;border-radius:4px;position:relative;overflow:hidden;margin-top:6px}
+#lvl{height:100%;width:0;background:var(--dim)}#lvl.sp{background:var(--acc)}
+#thrMark{position:absolute;top:0;bottom:0;width:2px;background:#fff}
+#now{font-size:13px;color:var(--dim);margin-top:8px}
+.small{font-size:12px;color:var(--dim)}
+a{color:var(--acc)}
+</style>
+<header><h1>FSA player</h1><span id="st">Choose your FSA folder to start</span></header>
+<main>
+<section id="stage">
+<video id="v" playsinline></video>
+<div id="empty">No workout loaded</div>
+<div id="tag">Voice, music down</div>
+</section>
+<aside>
+<div class="box">
+<h2>Workouts</h2>
+<div class="row"><button class="go" id="pick">Choose FSA folder</button></div>
+<input type="file" id="files" webkitdirectory multiple hidden>
+<ul id="list"></ul>
+</div>
+<div class="box">
+<h2>Music</h2>
+<div id="spOff">
+<label class="s" for="cid">Spotify Client ID (one time)</label>
+<input type="text" id="cid" autocomplete="off" spellcheck="false">
+<div class="row" style="margin-top:10px"><button class="go" id="login">Connect Spotify</button></div>
+</div>
+<div id="spOn" hidden>
+<select id="pl" aria-label="Playlist"></select>
+<div class="row" style="margin-top:8px"><label><input type="checkbox" id="shuf" checked> Shuffle</label> <button id="logout" style="margin-left:auto">Disconnect</button></div>
+<div id="now"></div>
+</div>
+</div>
+<div class="box">
+<h2>Mix</h2>
+<label class="s" for="mv">Music volume <span id="mvO"></span></label><input type="range" id="mv" min="0" max="100" value="55">
+<label class="s" for="dv">Music during speech <span id="dvO"></span></label><input type="range" id="dv" min="0" max="60" value="12">
+<label class="s" for="th">Voice sensitivity <span id="thO"></span></label><input type="range" id="th" min="-80" max="-20" value="-52">
+<div id="meter"><div id="lvl"></div><div id="thrMark"></div></div>
+<p class="small">Green bar means voice detected. Move the white line just above the level you see during silence.</p>
+</div>
+<div class="box">
+<div class="row"><button class="go" id="play">Play</button><button id="fs">Full screen</button></div>
+<p class="small">To watch on TV: Chrome menu, Cast, Sources, Cast tab. Then press Full screen.</p>
+</div>
+</aside>
+</main>
+<audio id="p" preload="auto"></audio>
+<script>
+{
+const $=i=>document.getElementById(i);
+const v=$('v'),p=$('p');
+const LOOK=0.7,HOLD=1300,MINON=200;
+const SCOPES='streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative';
+const REDIR=location.origin+location.pathname;
+const ls=(k,val)=>{try{if(val===undefined)return localStorage.getItem(k);if(val===null)localStorage.removeItem(k);else localStorage.setItem(k,val)}catch(e){return null}};
+const st=t=>$('st').textContent=t;
+let files=[],cur=null,ac,an,buf,player,dev,musicOn=false,lastVoice=-1e9,onFor=0,gain=null;
+
+/* sliders */
+for(const id of['mv','dv','th']){const s=ls('s_'+id);if(s!==null)$(id).value=s;$(id).addEventListener('input',()=>{ls('s_'+id,$(id).value);labels()})}
+function labels(){$('mvO').textContent=$('mv').value+'%';$('dvO').textContent=$('dv').value+'%';$('thO').textContent=$('th').value+' dB';$('thrMark').style.left=((+$('th').value+90)/80*100)+'%'}
+labels();
+
+/* workouts */
+$('pick').onclick=()=>{audio();$('files').click()};
+$('files').onchange=e=>{
+ files=[...e.target.files].filter(f=>/^\d\d .*\.mp4$/i.test(f.name)).sort((a,b)=>a.name.localeCompare(b.name));
+ $('list').innerHTML='';
+ for(const f of files){const li=document.createElement('li');li.textContent=f.name.replace(/\.mp4$/i,'');li.onclick=()=>load(f,li);$('list').append(li)}
+ st(files.length?files.length+' workouts found':'No workout videos found in that folder');
+};
+function load(f,li){
+ if(cur)URL.revokeObjectURL(v.src);
+ const url=URL.createObjectURL(f);v.src=url;p.src=url;cur=f;
+ document.querySelectorAll('#list li').forEach(x=>x.classList.toggle('cur',x===li));
+ $('empty').hidden=true;st(li.textContent);
+ v.onloadedmetadata=()=>{const t=+ls('pos_'+f.name)||0;if(t>30&&t<v.duration-60)v.currentTime=t};
+}
+setInterval(()=>{if(cur&&!v.paused)ls('pos_'+cur.name,v.currentTime|0)},5000);
+v.addEventListener('ended',()=>{if(cur)ls('pos_'+cur.name,null);musicPause()});
+
+/* playback */
+$('play').onclick=()=>{if(!cur)return st('Pick a workout first');audio();if(player)player.activateElement();v.paused?v.play():v.pause()};
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target.tagName!=='INPUT'&&e.target.tagName!=='SELECT'){e.preventDefault();$('play').click()}});
+$('fs').onclick=()=>{$('stage').requestFullscreen?.().catch(()=>{})};
+v.addEventListener('play',()=>{$('play').textContent='Pause';syncProbe(true);p.play().catch(()=>{});musicPlay()});
+v.addEventListener('pause',()=>{$('play').textContent='Play';p.pause();musicPause()});
+v.addEventListener('seeked',()=>syncProbe(true));
+function syncProbe(force){const want=v.currentTime+LOOK;if(force||Math.abs(p.currentTime-want)>0.25)p.currentTime=Math.min(want,(v.duration||want)-0.05)}
+setInterval(()=>{if(!v.paused)syncProbe(false)},1000);
+
+/* voice detection on the look-ahead copy */
+function audio(){
+ if(ac)return ac.resume();
+ ac=new AudioContext();
+ const src=ac.createMediaElementSource(p);
+ an=ac.createAnalyser();an.fftSize=2048;an.smoothingTimeConstant=0.3;
+ const mute=ac.createGain();mute.gain.value=0;
+ src.connect(an);an.connect(mute);mute.connect(ac.destination);
+ buf=new Float32Array(an.frequencyBinCount);
+ setInterval(detect,30);setInterval(duck,100);
+}
+const NOTCH=[880,1320,1760,2640,3960];
+function detect(){
+ if(v.paused){draw(-90,false);return}
+ an.getFloatFrequencyData(buf);
+ const hz=ac.sampleRate/an.fftSize;let sum=0,n=0;
+ for(let i=Math.ceil(250/hz);i<3500/hz;i++){const f=i*hz;if(NOTCH.some(x=>Math.abs(f-x)<70))continue;sum+=10**(buf[i]/10);n++}
+ const db=n?10*Math.log10(sum/n+1e-12):-90;
+ const loud=db>+$('th').value;
+ onFor=loud?onFor+30:0;
+ if(onFor>=MINON)lastVoice=performance.now();
+ draw(db,loud);
+}
+function draw(db,loud){$('lvl').style.width=Math.max(0,Math.min(100,(db+90)/80*100))+'%';$('lvl').classList.toggle('sp',loud)}
+function duck(){
+ const voice=!v.paused&&performance.now()-lastVoice<HOLD;
+ $('tag').classList.toggle('on',voice&&!!player);
+ if(!player||!musicOn)return;
+ const target=(voice?+$('dv').value:+$('mv').value)/100;
+ if(gain===null)gain=target;
+ const step=target<gain?0.15:0.04;
+ const next=Math.abs(target-gain)<=step?target:gain+Math.sign(target-gain)*step;
+ if(Math.abs(next-gain)>0.001||next===target){gain=next;player.setVolume(Math.max(0.001,gain)).catch(()=>{})}
+}
+
+/* Spotify */
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+$('cid').value=ls('cid')||'';
+$('login').onclick=async()=>{
+ const id=$('cid').value.trim();if(!id)return st('Paste your Spotify Client ID first');
+ ls('cid',id);const ver=b64(crypto.getRandomValues(new Uint8Array(48)));ls('ver',ver);
+ const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ver)));
+ location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:id,response_type:'code',redirect_uri:REDIR,code_challenge_method:'S256',code_challenge:ch,scope:SCOPES});
+};
+$('logout').onclick=()=>{for(const k of['at','rt','exp'])ls(k,null);player?.disconnect();location.reload()};
+async function tokenReq(body){
+ const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:ls('cid'),...body})});
+ if(!r.ok){for(const k of['at','rt'])ls(k,null);throw new Error('Spotify login expired, connect again')}
+ const j=await r.json();ls('at',j.access_token);ls('exp',Date.now()+j.expires_in*1000-60000);if(j.refresh_token)ls('rt',j.refresh_token);return j.access_token;
+}
+async function token(){if(ls('at')&&Date.now()<+ls('exp'))return ls('at');if(ls('rt'))return tokenReq({grant_type:'refresh_token',refresh_token:ls('rt')});throw new Error('Not connected')}
+async function api(path,opt={}){
+ const r=await fetch('https://api.spotify.com/v1'+path,{...opt,headers:{Authorization:'Bearer '+await token(),'Content-Type':'application/json'}});
+ if(r.status===204||r.status===202)return null;if(!r.ok)throw new Error('Spotify '+r.status);return r.json().catch(()=>null);
+}
+async function initSpotify(){
+ const q=new URLSearchParams(location.search);
+ if(q.get('code')){history.replaceState(null,'',REDIR);try{await tokenReq({grant_type:'authorization_code',code:q.get('code'),redirect_uri:REDIR,code_verifier:ls('ver')})}catch(e){st(e.message)}}
+ if(q.get('error'))history.replaceState(null,'',REDIR);
+ if(!ls('rt'))return;
+ $('spOff').hidden=true;$('spOn').hidden=false;
+ try{
+  const sel=$('pl');let url='/me/playlists?limit=50';
+  while(url){const j=await api(url);for(const pl of j.items||[]){if(!pl)continue;const o=document.createElement('option');o.value=pl.uri;o.textContent=pl.name;sel.append(o)}url=j.next?j.next.replace('https://api.spotify.com/v1',''):null}
+  if(ls('pl'))sel.value=ls('pl');
+  sel.onchange=()=>{ls('pl',sel.value);musicOn=false;if(!v.paused)musicPlay()};
+ }catch(e){st(e.message)}
+ window.onSpotifyWebPlaybackSDKReady=()=>{
+  player=new Spotify.Player({name:'FSA player',getOAuthToken:cb=>token().then(cb).catch(()=>st('Spotify login expired, connect again')),volume:+$('mv').value/100});
+  player.addListener('ready',({device_id})=>{dev=device_id;st('Spotify ready')});
+  player.addListener('account_error',()=>st('Spotify Premium is needed for playback'));
+  player.addListener('authentication_error',()=>st('Spotify login failed, connect again'));
+  player.addListener('initialization_error',e=>st('Spotify player could not start: '+e.message));
+  player.addListener('player_state_changed',s=>{const t=s?.track_window?.current_track;$('now').textContent=t?t.name+' by '+t.artists.map(a=>a.name).join(', '):''});
+  player.connect();
+ };
+ const s=document.createElement('script');s.src='https://sdk.scdn.co/spotify-player.js';document.head.append(s);
+}
+async function musicPlay(){
+ if(!player||!dev)return;
+ try{
+  if(!musicOn){
+   if(!$('pl').value)return;
+   await api('/me/player/shuffle?state='+$('shuf').checked+'&device_id='+dev,{method:'PUT'}).catch(()=>{});
+   await api('/me/player/play?device_id='+dev,{method:'PUT',body:JSON.stringify({context_uri:$('pl').value})});
+   musicOn=true;
+  }else await player.resume();
+ }catch(e){st('Music could not start: '+e.message)}
+}
+function musicPause(){if(player&&musicOn)player.pause().catch(()=>{})}
+$('shuf').onchange=()=>{if(dev)api('/me/player/shuffle?state='+$('shuf').checked+'&device_id='+dev,{method:'PUT'}).catch(()=>{})};
+initSpotify();
+}
+</script>
+</body>
+</html>
