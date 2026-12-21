@@ -76,6 +76,7 @@ a{color:var(--acc)}
 <div class="box">
 <h2>Mix</h2>
 <label class="s" for="vv">Video volume <span id="vvO"></span></label><input type="range" id="vv" min="0" max="100" value="100">
+<label style="display:block;margin-top:8px;font-size:13px"><input type="checkbox" id="lev" checked> Video leveler (compressor + limiter)</label>
 <label class="s" for="mv">Music volume <span id="mvO"></span></label><input type="range" id="mv" min="0" max="100" value="55">
 <label class="s" for="dv">Duck depth <span id="dvO"></span></label><input type="range" id="dv" min="3" max="24" value="10">
 <label class="s" for="rl">Release <span id="rlO"></span></label><input type="range" id="rl" min="1" max="6" step="0.5" value="3">
@@ -99,11 +100,11 @@ const SCOPES='streaming user-read-email user-read-private user-modify-playback-s
 const REDIR=location.origin+location.pathname;
 const ls=(k,val)=>{try{if(val===undefined)return localStorage.getItem(k);if(val===null)localStorage.removeItem(k);else localStorage.setItem(k,val)}catch(e){return null}};
 const st=t=>$('st').textContent=t;
-let files=[],cur=null,ac,an,buf,player,dev,musicOn=false,lastVoice=-1e9,onFor=0,lvl=-90,gate=false;
+let files=[],cur=null,ac,an,buf,player,dev,musicOn=false,lastVoice=-1e9,onFor=0,lvl=-90,gate=false,vg=null,vsrc,chain;
 
 /* sliders */
 for(const id of['vv','mv','dv','th','rl']){const s=ls('s_'+id);if(s!==null)$(id).value=s;$(id).addEventListener('input',()=>{ls('s_'+id,$(id).value);labels()})}
-function labels(){$('vvO').textContent=$('vv').value+'%';v.volume=(+$('vv').value/100)**2;$('mvO').textContent=$('mv').value+'%';$('dvO').textContent='-'+$('dv').value+' dB';$('rlO').textContent=$('rl').value+' s';$('thO').textContent=$('th').value+' dB';$('thrMark').style.left=((+$('th').value+90)/80*100)+'%'}
+function labels(){$('vvO').textContent=$('vv').value+'%';const g=(+$('vv').value/100)**2;if(vg)vg.gain.setTargetAtTime(g,ac.currentTime,0.05);else v.volume=g;$('mvO').textContent=$('mv').value+'%';$('dvO').textContent='-'+$('dv').value+' dB';$('rlO').textContent=$('rl').value+' s';$('thO').textContent=$('th').value+' dB';$('thrMark').style.left=((+$('th').value+90)/80*100)+'%'}
 labels();
 
 /* workouts */
@@ -143,8 +144,19 @@ function audio(){
  const mute=ac.createGain();mute.gain.value=0;
  src.connect(an);an.connect(mute);mute.connect(ac.destination);
  buf=new Float32Array(an.frequencyBinCount);
+ /* video bus: leveler (3:1 comp, +5 dB makeup) into limiter, then the fader */
+ vsrc=ac.createMediaElementSource(v);v.volume=1;
+ const comp=new DynamicsCompressorNode(ac,{threshold:-26,knee:8,ratio:3,attack:0.008,release:0.3});
+ const make=new GainNode(ac,{gain:10**(5/20)});
+ const lim=new DynamicsCompressorNode(ac,{threshold:-2,knee:0,ratio:20,attack:0.002,release:0.12});
+ vg=new GainNode(ac,{gain:(+$('vv').value/100)**2});
+ comp.connect(make);make.connect(lim);lim.connect(vg);vg.connect(ac.destination);
+ chain=comp;route();
  setInterval(detect,30);setInterval(duck,50);
 }
+function route(){if(!vsrc)return;vsrc.disconnect();vsrc.connect($('lev').checked?chain:vg)}
+try{$('lev').checked=ls('lev')!=='0'}catch(e){}
+$('lev').onchange=()=>{ls('lev',$('lev').checked?'1':'0');route()};
 const NOTCH=[880,1320,1760,2640,3960];
 function detect(){
  if(v.paused){draw(-90,false);return}
