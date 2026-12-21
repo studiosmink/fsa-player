@@ -51,7 +51,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:calc(100v
 <header><h1>FSA player</h1><span id="st">Open your FSA folder to start</span></header>
 <main>
 <section id="stage">
-<div id="scr"><video id="v" playsinline></video>
+<div id="scr"><video id="v" playsinline preload="auto"></video>
 <div id="empty">Pick a workout on the right</div>
 <div id="tag">Voice detected, music down</div></div>
 <div id="bar">
@@ -106,15 +106,18 @@ details[open].card>summary::after{transform:rotate(-135deg);margin-bottom:-4px}
 <section class="card">
 <div class="hd"><h2>Workouts</h2><button class="link" id="chg" hidden>Change folder</button></div>
 <div id="pickBox"><button class="go" id="pick" style="width:100%">Open FSA folder</button>
-<p class="sub" style="margin:8px 2px 0">Select the Workout Clips folder in Google Drive. Chrome remembers it next time.</p></div>
+<p class="sub" style="margin:8px 2px 0">Select the Workout Clips folder in Google Drive. Chrome remembers it next time. For smooth playback, set that folder to Available offline in Finder.</p></div>
 <input type="file" id="files" webkitdirectory multiple hidden>
 <ul id="list"></ul>
 </section>
 
 <section class="card">
-<div class="hd"><h2>Music</h2><span class="sub" id="spSub"></span></div>
+<div class="hd"><h2>Music</h2><span class="row" style="gap:4px"><span class="sub" id="spSub"></span><button class="link" id="logout" hidden>Disconnect</button></span></div>
 <div id="spOff"><button class="go" id="login" style="width:100%">Connect Spotify</button>
-<p class="sub" style="margin:8px 2px 0">Spotify Premium needed. You only do this once.</p></div>
+<p class="sub" style="margin:8px 2px 0">Spotify Premium needed. You only do this once.</p>
+<details class="adv"><summary>Own Spotify app</summary>
+<div class="sl"><div class="lb"><label for="cid">Client ID</label></div><input type="text" id="cid" autocomplete="off" spellcheck="false"></div>
+</details></div>
 <div id="spOn" hidden>
 <select id="pl" aria-label="Playlist"></select>
 <div class="row" style="margin-top:10px"><button id="mp">Pause music</button><button id="nx">Next track</button>
@@ -124,9 +127,10 @@ details[open].card>summary::after{transform:rotate(-135deg);margin-bottom:-4px}
 </section>
 
 <section class="card">
-<div class="hd"><h2>Volume</h2></div>
+<div class="hd"><h2>Sound</h2></div>
 <div class="fd"><label for="vv">Video</label><input type="range" id="vv" min="0" max="100" value="100"><output id="vvO"></output></div>
 <div class="fd"><label for="mv">Music</label><input type="range" id="mv" min="0" max="100" value="55"><output id="mvO"></output></div>
+<label class="chk"><input type="checkbox" id="lev" checked> Even out video loudness</label>
 </section>
 
 <details class="card" id="dk">
@@ -138,21 +142,15 @@ details[open].card>summary::after{transform:rotate(-135deg);margin-bottom:-4px}
 <div class="sl"><div class="lb"><label for="rl">Release</label><output id="rlO"></output></div><input type="range" id="rl" min="1" max="6" step="0.5" value="3"><p>How slowly the music comes back</p></div>
 <div class="sl"><div class="lb"><label for="th">Voice sensitivity</label><output id="thO"></output></div><input type="range" id="th" min="-80" max="-20" value="-52">
 <div id="meter"><div id="lvl"></div><div id="thrMark"></div></div><p>Green means voice. Put the white line just above the level during silence.</p></div>
-<label class="chk"><input type="checkbox" id="lev" checked> Video leveler (compressor + limiter)</label>
-<details class="adv"><summary>Advanced</summary>
-<div class="sl"><div class="lb"><label for="cid">Spotify Client ID</label></div><input type="text" id="cid" autocomplete="off" spellcheck="false"></div>
-<div class="row" style="margin-top:10px"><button id="logout">Disconnect Spotify</button></div>
-</details>
 </details>
 <p class="hint">Watch on TV: Chrome menu, Cast, Sources, Cast tab. Then press Full screen. Keys: Space play or pause, arrows skip 15 s.</p>
 </aside>
 </main>
-<audio id="p" preload="auto"></audio>
 <script>
 {
 const $=i=>document.getElementById(i);
-const v=$('v'),p=$('p');
-const LOOK=0.7,MINON=120,HOLD=1800,HYST=6;
+const v=$('v');
+const MINON=60,HOLD=1800,HYST=6;
 const PRESETS={subtle:{dv:6,at:0.5,rl:4},balanced:{dv:10,at:0.4,rl:3},strong:{dv:16,at:0.3,rl:2.5}};
 const SCOPES='streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative';
 const REDIR=location.origin+location.pathname;
@@ -227,7 +225,7 @@ function show(list){
 async function load(it){
  let f;try{f=await it.get()}catch(e){return st('Could not read '+it.name)}
  if(curUrl)URL.revokeObjectURL(curUrl);
- curUrl=URL.createObjectURL(f);v.src=curUrl;p.src=curUrl;cur=it;
+ curUrl=URL.createObjectURL(f);v.src=curUrl;cur=it;
  for(const x of items)x.li.classList.toggle('cur',x===it);
  $('empty').hidden=true;st(nice(it.name));
  v.onloadedmetadata=()=>{const t=+ls('pos_'+it.name)||0;if(t>30&&t<v.duration-60)v.currentTime=t;tick()};
@@ -251,20 +249,15 @@ $('seek').addEventListener('change',()=>{dragging=false;if(v.duration)v.currentT
 let idleT;const wake=()=>{$('stage').classList.remove('idle');clearTimeout(idleT);idleT=setTimeout(()=>$('stage').classList.add('idle'),2500)};
 $('stage').addEventListener('mousemove',wake);
 document.addEventListener('fullscreenchange',()=>{$('fs').textContent=document.fullscreenElement?'Exit full screen':'Full screen';wake()});
-v.addEventListener('play',()=>{$('vp').textContent='Pause';syncProbe(true);p.play().catch(()=>{});musicPlay()});
-v.addEventListener('pause',()=>{$('vp').textContent='Play';p.pause();musicPause()});
-v.addEventListener('seeked',()=>syncProbe(true));
-function syncProbe(force){const want=v.currentTime+LOOK;if(force||Math.abs(p.currentTime-want)>0.25)p.currentTime=Math.min(want,(v.duration||want)-0.05)}
-setInterval(()=>{if(!v.paused)syncProbe(false)},1000);
+v.addEventListener('play',()=>{$('vp').textContent='Pause';musicPlay()});
+v.addEventListener('pause',()=>{$('vp').textContent='Play';musicPause()});
 
 /* audio graph: look-ahead copy for voice detection, video through leveler and fader */
 function audio(){
  if(ac)return ac.resume();
  ac=new AudioContext();
- const src=ac.createMediaElementSource(p);
  an=ac.createAnalyser();an.fftSize=2048;an.smoothingTimeConstant=0.3;
- const mute=new GainNode(ac,{gain:0});
- src.connect(an);an.connect(mute);mute.connect(ac.destination);
+ const mute=new GainNode(ac,{gain:0});an.connect(mute);mute.connect(ac.destination);
  buf=new Float32Array(an.frequencyBinCount);
  vsrc=ac.createMediaElementSource(v);v.volume=1;
  const comp=new DynamicsCompressorNode(ac,{threshold:-26,knee:8,ratio:3,attack:0.008,release:0.3});
@@ -273,9 +266,9 @@ function audio(){
  vg=new GainNode(ac,{gain:(+$('vv').value/100)**2});
  comp.connect(make);make.connect(lim);lim.connect(vg);vg.connect(ac.destination);
  chain=comp;route();
- setInterval(detect,30);setInterval(duck,50);
+ setInterval(detect,40);setInterval(duck,50);
 }
-function route(){if(!vsrc)return;vsrc.disconnect();vsrc.connect($('lev').checked?chain:vg)}
+function route(){if(!vsrc)return;vsrc.disconnect();vsrc.connect(an);vsrc.connect($('lev').checked?chain:vg)}
 const NOTCH=[880,1320,1760,2640,3960];
 function detect(){
  if(v.paused){draw(-90,false);return}
@@ -285,12 +278,12 @@ function detect(){
  const raw=n?10*Math.log10(sum/n+1e-12):-90;
  lvl=raw>lvl?lvl+(raw-lvl)*0.5:lvl+(raw-lvl)*0.12;
  const th=+$('th').value,now=performance.now();
- if(!gate){onFor=lvl>th?onFor+30:0;if(onFor>=MINON){gate=true;lastVoice=now}}
+ if(!gate){onFor=lvl>th?onFor+40:0;if(onFor>=MINON){gate=true;lastVoice=now}}
  else if(lvl>th-HYST)lastVoice=now;
  else if(now-lastVoice>HOLD)gate=false;
  draw(lvl,gate);
 }
-function draw(db,on){$('lvl').style.width=Math.max(0,Math.min(100,(db+90)/80*100))+'%';$('lvl').classList.toggle('sp',on)}
+function draw(db,on){if(!$('dk').open)return;$('lvl').style.width=Math.max(0,Math.min(100,(db+90)/80*100))+'%';$('lvl').classList.toggle('sp',on)}
 /* envelope in dB: S-curve attack and release, held while voice continues */
 let red=0,from=0,ph=-1,dir=0,lastT=performance.now(),sent=-1;
 const ease=x=>x*x*(3-2*x);
@@ -336,7 +329,7 @@ async function initSpotify(){
  if(q.get('code')){history.replaceState(null,'',REDIR);try{await tokenReq({grant_type:'authorization_code',code:q.get('code'),redirect_uri:REDIR,code_verifier:ls('ver')})}catch(e){st(e.message)}}
  if(q.get('error'))history.replaceState(null,'',REDIR);
  if(!ls('rt'))return;
- $('spOff').hidden=true;$('spOn').hidden=false;$('spSub').textContent='Connecting…';
+ $('spOff').hidden=true;$('spOn').hidden=false;$('logout').hidden=false;$('spSub').textContent='Connecting…';
  try{
   const sel=$('pl');let url='/me/playlists?limit=50';
   while(url){const j=await api(url);for(const pl of j.items||[]){if(!pl)continue;const o=document.createElement('option');o.value=pl.uri;o.textContent=pl.name;sel.append(o)}url=j.next?j.next.replace('https://api.spotify.com/v1',''):null}
