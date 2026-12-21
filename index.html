@@ -76,7 +76,8 @@ a{color:var(--acc)}
 <div class="box">
 <h2>Mix</h2>
 <label class="s" for="mv">Music volume <span id="mvO"></span></label><input type="range" id="mv" min="0" max="100" value="55">
-<label class="s" for="dv">Music during speech <span id="dvO"></span></label><input type="range" id="dv" min="0" max="60" value="12">
+<label class="s" for="dv">Duck depth <span id="dvO"></span></label><input type="range" id="dv" min="3" max="24" value="10">
+<label class="s" for="rl">Release <span id="rlO"></span></label><input type="range" id="rl" min="1" max="6" step="0.5" value="3">
 <label class="s" for="th">Voice sensitivity <span id="thO"></span></label><input type="range" id="th" min="-80" max="-20" value="-52">
 <div id="meter"><div id="lvl"></div><div id="thrMark"></div></div>
 <p class="small">Green bar means voice detected. Move the white line just above the level you see during silence.</p>
@@ -92,16 +93,16 @@ a{color:var(--acc)}
 {
 const $=i=>document.getElementById(i);
 const v=$('v'),p=$('p');
-const LOOK=0.7,HOLD=1300,MINON=200;
+const LOOK=0.7,MINON=120,HOLD=1800,HYST=6,ATTACK=60;
 const SCOPES='streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative';
 const REDIR=location.origin+location.pathname;
 const ls=(k,val)=>{try{if(val===undefined)return localStorage.getItem(k);if(val===null)localStorage.removeItem(k);else localStorage.setItem(k,val)}catch(e){return null}};
 const st=t=>$('st').textContent=t;
-let files=[],cur=null,ac,an,buf,player,dev,musicOn=false,lastVoice=-1e9,onFor=0,gain=null;
+let files=[],cur=null,ac,an,buf,player,dev,musicOn=false,lastVoice=-1e9,onFor=0,lvl=-90,gate=false;
 
 /* sliders */
-for(const id of['mv','dv','th']){const s=ls('s_'+id);if(s!==null)$(id).value=s;$(id).addEventListener('input',()=>{ls('s_'+id,$(id).value);labels()})}
-function labels(){$('mvO').textContent=$('mv').value+'%';$('dvO').textContent=$('dv').value+'%';$('thO').textContent=$('th').value+' dB';$('thrMark').style.left=((+$('th').value+90)/80*100)+'%'}
+for(const id of['mv','dv','th','rl']){const s=ls('s_'+id);if(s!==null)$(id).value=s;$(id).addEventListener('input',()=>{ls('s_'+id,$(id).value);labels()})}
+function labels(){$('mvO').textContent=$('mv').value+'%';$('dvO').textContent='-'+$('dv').value+' dB';$('rlO').textContent=$('rl').value+' s';$('thO').textContent=$('th').value+' dB';$('thrMark').style.left=((+$('th').value+90)/80*100)+'%'}
 labels();
 
 /* workouts */
@@ -141,7 +142,7 @@ function audio(){
  const mute=ac.createGain();mute.gain.value=0;
  src.connect(an);an.connect(mute);mute.connect(ac.destination);
  buf=new Float32Array(an.frequencyBinCount);
- setInterval(detect,30);setInterval(duck,100);
+ setInterval(detect,30);setInterval(duck,50);
 }
 const NOTCH=[880,1320,1760,2640,3960];
 function detect(){
@@ -149,27 +150,36 @@ function detect(){
  an.getFloatFrequencyData(buf);
  const hz=ac.sampleRate/an.fftSize;let sum=0,n=0;
  for(let i=Math.ceil(250/hz);i<3500/hz;i++){const f=i*hz;if(NOTCH.some(x=>Math.abs(f-x)<70))continue;sum+=10**(buf[i]/10);n++}
- const db=n?10*Math.log10(sum/n+1e-12):-90;
- const loud=db>+$('th').value;
- onFor=loud?onFor+30:0;
- if(onFor>=MINON)lastVoice=performance.now();
- draw(db,loud);
+ const raw=n?10*Math.log10(sum/n+1e-12):-90;
+ lvl=raw>lvl?lvl+(raw-lvl)*0.5:lvl+(raw-lvl)*0.12;
+ const th=+$('th').value,now=performance.now();
+ if(!gate){onFor=lvl>th?onFor+30:0;if(onFor>=MINON){gate=true;lastVoice=now}}
+ else if(lvl>th-HYST)lastVoice=now;
+ else if(now-lastVoice>HOLD)gate=false;
+ draw(lvl,gate);
 }
 function draw(db,loud){$('lvl').style.width=Math.max(0,Math.min(100,(db+90)/80*100))+'%';$('lvl').classList.toggle('sp',loud)}
+/* envelope in dB: fast attack, held while voice continues, slow S-curve release */
+let red=0,relFrom=0,relT=-1,sent=-1,lastT=performance.now();
 function duck(){
- const voice=!v.paused&&performance.now()-lastVoice<HOLD;
+ const now=performance.now(),dt=(now-lastT)/1000;lastT=now;
+ const voice=gate&&!v.paused,depth=+$('dv').value,R=+$('rl').value;
  $('tag').classList.toggle('on',voice&&!!player);
+ if(voice){red=Math.min(depth,red+ATTACK*dt);relT=-1}
+ else if(red>0){
+  if(relT<0){relT=0;relFrom=red}
+  relT+=dt;const x=Math.min(1,relT/R);
+  red=relFrom*(1-(x*x*(3-2*x)));
+  if(x>=1){red=0;relT=-1}
+ }
  if(!player||!musicOn)return;
- const target=(voice?+$('dv').value:+$('mv').value)/100;
- if(gain===null)gain=target;
- const step=target<gain?0.15:0.04;
- const next=Math.abs(target-gain)<=step?target:gain+Math.sign(target-gain)*step;
- if(Math.abs(next-gain)>0.001||next===target){gain=next;player.setVolume(Math.max(0.001,gain)).catch(()=>{})}
+ const vol=(+$('mv').value/100)*10**(-red/20);
+ if(Math.abs(vol-sent)>0.004){sent=vol;player.setVolume(Math.max(0.001,vol)).catch(()=>{})}
 }
 
 /* Spotify */
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-$('cid').value=ls('cid')||'';
+$('cid').value=ls('cid')||'e8fa2c4c50fa48f1a9fcdb6a791b4734';
 $('login').onclick=async()=>{
  const id=$('cid').value.trim();if(!id)return st('Paste your Spotify Client ID first');
  ls('cid',id);const ver=b64(crypto.getRandomValues(new Uint8Array(48)));ls('ver',ver);
