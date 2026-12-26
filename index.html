@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FSA player</title>
+<title>Mobility app</title>
 <meta name="claude:search" content="A home workout player that plays follow-along videos from a local folder together with a chosen Spotify playlist. The music volume drops automatically whenever the video has speech. Dark video stage with a transport bar, and a side panel with the workout list, music, volume and ducking settings.">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;800&display=swap" rel="stylesheet">
 <style>
@@ -48,7 +48,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:calc(100v
 #stage:fullscreen.idle{cursor:none}
 @media(max-width:600px){#bk,#fw{display:none}}
 </style>
-<header><h1>FSA player</h1><span id="st">Open your FSA folder to start</span></header>
+<header><h1>Mobility app</h1><span id="st">Open your workout folder to start</span></header>
 <main>
 <section id="stage">
 <div id="scr"><video id="v" playsinline preload="auto"></video>
@@ -105,7 +105,7 @@ details[open].card>summary::after{transform:rotate(-135deg);margin-bottom:-4px}
 <aside>
 <section class="card">
 <div class="hd"><h2>Workouts</h2><button class="link" id="chg" hidden>Change folder</button></div>
-<div id="pickBox"><button class="go" id="pick" style="width:100%">Open FSA folder</button>
+<div id="pickBox"><button class="go" id="pick" style="width:100%">Open workout folder</button>
 <p class="sub" style="margin:8px 2px 0">Select the Workout Clips folder in Google Drive. Chrome remembers it next time. For smooth playback, set that folder to Available offline in Finder.</p></div>
 <input type="file" id="files" webkitdirectory multiple hidden>
 <ul id="list"></ul>
@@ -181,7 +181,7 @@ try{$('dk').open=ls('dkOpen')==='1'}catch(e){}
 $('dk').addEventListener('toggle',()=>ls('dkOpen',$('dk').open?'1':'0'));
 
 /* folder: remembered with the File System Access API, input fallback */
-const idb=(mode,fn)=>new Promise((res,rej)=>{const r=indexedDB.open('fsa',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');
+const idb=(mode,fn)=>new Promise((res,rej)=>{const r=indexedDB.open('mobility',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');
  r.onsuccess=()=>{const tx=r.result.transaction('kv',mode);const q=fn(tx.objectStore('kv'));tx.oncomplete=()=>res(q&&q.result);tx.onerror=()=>rej(tx.error)};r.onerror=()=>rej(r.error)});
 const isW=n=>/^\d\d .*\.mp4$/i.test(n);
 async function scan(dir,depth,out){for await(const [name,h] of dir.entries()){
@@ -191,8 +191,8 @@ async function openDir(h){st('Reading folder…');show(await scan(h,0,[]))}
 async function pickNew(){
  audio();
  if(!window.showDirectoryPicker||ls('useInput')==='1'){$('files').click();return}
- try{const h=await showDirectoryPicker({id:'fsa',mode:'read'});saved=h;idb('readwrite',s=>s.put(h,'dir')).catch(()=>{});await openDir(h)}
- catch(e){if(e.name!=='AbortError'){ls('useInput','1');st('Chrome blocked that folder. Click Open FSA folder once more.')}}
+ try{const h=await showDirectoryPicker({id:'mobility',mode:'read'});saved=h;idb('readwrite',s=>s.put(h,'dir')).catch(()=>{});await openDir(h)}
+ catch(e){if(e.name!=='AbortError'){ls('useInput','1');st('Chrome blocked that folder. Click Open workout folder once more.')}}
 }
 $('pick').onclick=async()=>{
  audio();
@@ -203,7 +203,7 @@ $('chg').onclick=pickNew;
 $('files').onchange=e=>show([...e.target.files].filter(f=>isW(f.name)).map(f=>({name:f.name,get:()=>Promise.resolve(f)})));
 idb('readonly',s=>s.get('dir')).then(h=>{if(h){saved=h;$('pick').textContent='Open '+h.name}}).catch(()=>{});
 const nice=n=>n.replace(/\.mp4$/i,'').replace(/^\d\d\s+/,'').replace(/\s*follow along/i,'').replace(/\s+workout\s+(\d)/i,' $1');
-const grpOf=n=>(n.match(/beginner|intermediate|advanced/i)||['FSA routines'])[0].replace(/^./,c=>c.toUpperCase());
+const grpOf=n=>(n.match(/beginner|intermediate|advanced/i)||['Routines'])[0].replace(/^./,c=>c.toUpperCase());
 const fmt=t=>{t=Math.max(0,t|0);return (t/60|0)+':'+String(t%60).padStart(2,'0')};
 function show(list){
  items=list.sort((a,b)=>a.name.localeCompare(b.name));
@@ -232,7 +232,7 @@ async function load(it){
  v.play().catch(()=>{});
 }
 setInterval(()=>{if(cur&&!v.paused){ls('pos_'+cur.name,v.currentTime|0);cur.li.lastChild.textContent=''}},5000);
-v.addEventListener('ended',()=>{if(cur){ls('pos_'+cur.name,null);cur.li.lastChild.textContent=''}musicPause()});
+v.addEventListener('ended',()=>{if(cur){ls('pos_'+cur.name,null);cur.li.lastChild.textContent=''}$('vp').textContent='Play';st('Workout complete. Music keeps playing.')});
 
 /* transport */
 $('vp').onclick=()=>{if(!cur)return st('Pick a workout first');audio();if(player)player.activateElement();v.paused?v.play():v.pause()};
@@ -250,7 +250,7 @@ let idleT;const wake=()=>{$('stage').classList.remove('idle');clearTimeout(idleT
 $('stage').addEventListener('mousemove',wake);
 document.addEventListener('fullscreenchange',()=>{$('fs').textContent=document.fullscreenElement?'Exit full screen':'Full screen';wake()});
 v.addEventListener('play',()=>{$('vp').textContent='Pause';musicPlay()});
-v.addEventListener('pause',()=>{$('vp').textContent='Play';musicPause()});
+v.addEventListener('pause',()=>{$('vp').textContent='Play';if(!v.ended)musicPause()});
 
 /* audio graph: look-ahead copy for voice detection, video through leveler and fader */
 function audio(){
@@ -337,7 +337,7 @@ async function initSpotify(){
   sel.onchange=()=>{ls('pl',sel.value);musicOn=false;musicHeld=false;if(!v.paused)musicPlay()};
  }catch(e){st(e.message)}
  window.onSpotifyWebPlaybackSDKReady=()=>{
-  player=new Spotify.Player({name:'FSA player',getOAuthToken:cb=>token().then(cb).catch(()=>st('Spotify login expired, connect again')),volume:+$('mv').value/100});
+  player=new Spotify.Player({name:'Mobility app',getOAuthToken:cb=>token().then(cb).catch(()=>st('Spotify login expired, connect again')),volume:+$('mv').value/100});
   player.addListener('ready',({device_id})=>{dev=device_id;$('spSub').textContent='Connected'});
   player.addListener('account_error',()=>{$('spSub').textContent='';st('Spotify Premium is needed for playback')});
   player.addListener('authentication_error',()=>st('Spotify login failed, connect again'));
